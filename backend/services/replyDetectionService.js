@@ -151,11 +151,7 @@ const isBounceNotification = ({ from, subject, headersText = "" }) => {
   );
 };
 
-const extractBounceDetails = ({
-  headersText = "",
-  text = "",
-  isBounce = false,
-}) => {
+const extractBounceDetails = ({ headersText = "", text = "" }) => {
   const source = `${headersText}\n${text}`;
 
   const recipientMatch =
@@ -174,7 +170,7 @@ const extractBounceDetails = ({
   const statusMatch =
     source.match(/^\s*status\s*:\s*([45]\.\d+\.\d+)/im) ||
     source.match(/\b[45]\d{2}\s+([45]\.\d+\.\d+)\b/i) ||
-    (isBounce ? source.match(/\b([45]\.\d+\.\d+)\b/) : null);
+    source.match(/\b([45]\.\d+\.\d+)\b/);
 
   const status = statusMatch ? statusMatch[1] : null;
 
@@ -591,7 +587,6 @@ const recordReply = async ({
     const details = extractBounceDetails({
       headersText: message.headersText,
       text: bounceText,
-      isBounce: true,
     });
 
     if (
@@ -849,32 +844,6 @@ const createImapClient = (ImapFlow, config) => {
 
 // One IMAP pass. ImapFlow is injectable for tests.
 
-// A skipped message is logged once per process (not on every poll), so the log shows why a
-// given reply did not count without flooding it. Ordinary non-reply mail stays silent.
-const loggedSkips = new Set();
-const MAX_LOGGED_SKIPS = 5000;
-
-const logSkippedOnce = ({ config = {}, uid, reason, bounce = false, from = "", subject = "" }) => {
-  if (!bounce && reason === "not-a-reply") return false;
-
-  const key = `${config.user || ""}|${config.mailbox || ""}|${uid}|${reason}`;
-  if (loggedSkips.has(key)) return false;
-  if (loggedSkips.size >= MAX_LOGGED_SKIPS) loggedSkips.clear();
-  loggedSkips.add(key);
-
-  if (bounce) {
-    logger.info("reply_detection.bounce_skipped", { uid, reason });
-  } else {
-    logger.info("reply_detection.reply_skipped", {
-      uid,
-      reason,
-      from,
-      subject: String(subject || "").slice(0, 80),
-    });
-  }
-  return true;
-};
-
 const pollOnce = async ({ prisma, ImapFlow, config = getConfig() }) => {
   const client = createImapClient(ImapFlow, config);
   const stats = { scanned: 0, recorded: 0 };
@@ -932,29 +901,20 @@ const pollOnce = async ({ prisma, ImapFlow, config = getConfig() }) => {
             },
           });
 
-          const fromAddress = extractAddress(
-            msg.envelope.from && msg.envelope.from[0]
-          );
-
           if (res.recorded) {
             stats.recorded += 1;
-            // "bounced" and "ok" (a real reply) both count as recorded; say which one it was.
-            logger.info("reply_detection.message_recorded", {
-              uid,
-              kind: res.reason === "bounced" ? "bounce" : "reply",
-            });
-          } else {
-            logSkippedOnce({
-              config,
+          } else if (
+            isBounceNotification({
+              from: extractAddress(
+                msg.envelope.from && msg.envelope.from[0]
+              ),
+              subject: msg.envelope.subject,
+              headersText: msg.headers ? msg.headers.toString() : "",
+            })
+          ) {
+            logger.info("reply_detection.bounce_skipped", {
               uid,
               reason: res.reason,
-              from: fromAddress,
-              subject: msg.envelope.subject,
-              bounce: isBounceNotification({
-                from: fromAddress,
-                subject: msg.envelope.subject,
-                headersText: msg.headers ? msg.headers.toString() : "",
-              }),
             });
           }
         } catch (msgErr) {
@@ -1262,5 +1222,4 @@ module.exports = {
   getConfig,
   isBounceNotification,
   extractBounceDetails,
-  logSkippedOnce,
 };
