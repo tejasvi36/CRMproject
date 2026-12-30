@@ -48,6 +48,7 @@ model User {
   apiKeys                   ApiKey[]
   auditLogs                 AuditLog[]
   calendarEvents            CalendarEvent[]
+  chatConversations         ChatConversation[]
   comments                  Comment[]
   emailTemplates            EmailTemplate[]
   fcmTokens                 FcmToken[]
@@ -82,6 +83,7 @@ model User {
   webhooks                  Webhook[]
   winLossRecords            WinLossRecord[]          @relation("WinLossRecorder")
   workflows                 Workflow[]
+  leadEnrichmentJobs       LeadEnrichmentJob[]
 
   @@map("users")
 }
@@ -141,6 +143,7 @@ model Organization {
   workflows               Workflow[]
   sequenceEnrollments     SequenceEnrollment[]
   suppressions            Suppression[]
+  leadEnrichmentJobs      LeadEnrichmentJob[]
 
   @@map("organizations")
   findLeadCandidates      FindLeadCandidate[]
@@ -148,14 +151,16 @@ model Organization {
 
 model OrgMembership {
   id       Int          @id @default(autoincrement())
-  userId   Int
-  orgId    Int
-  role     OrgRole      @default(MEMBER)
+  userId     Int
+  orgId      Int
+  employeeId String?
+  role       OrgRole      @default(MEMBER)
   joinedAt DateTime     @default(now())
   org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, orgId])
+  @@unique([orgId, employeeId])
   @@index([orgId])
   @@map("org_memberships")
 }
@@ -164,6 +169,7 @@ model TeamInvite {
   id          Int          @id @default(autoincrement())
   orgId       Int
   email       String
+  employeeId  String?
   role        OrgRole      @default(MEMBER)
   token       String       @unique
   invitedById Int
@@ -194,6 +200,19 @@ model Session {
   @@index([userId])
   @@index([tokenHash])
   @@map("sessions")
+}
+
+model ChatConversation {
+  id        String   @id @default(cuid())
+  userId    Int
+  title     String   @default("New chat")
+  messages  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@map("chat_conversations")
 }
 
 model Subscription {
@@ -286,6 +305,7 @@ model Lead {
   tags            LeadTag[]
   tasks           LeadTask[]
   sequenceEnrollments SequenceEnrollment[]
+  enrichmentJobs      LeadEnrichmentJob[]
   addedBy         User?          @relation("AddedByUser", fields: [addedById], references: [id])
   assignedTo      User?          @relation("AssignedToUser", fields: [assignedToId], references: [id])
   org             Organization?  @relation(fields: [orgId], references: [id])
@@ -597,6 +617,8 @@ model AnalyticsEvent {
 }
 
 model Notification {
+  orgId     Int?
+  eventKey  String?   @unique
   id        Int       @id @default(autoincrement())
   userId    Int
   type      String
@@ -612,6 +634,7 @@ model Notification {
   @@index([userId])
   @@index([type])
   @@index([is_read])
+  @@index([userId, orgId, createdAt])
   @@map("notifications")
 }
 
@@ -1526,4 +1549,29 @@ enum SuppressionReason {
   BOUNCED
   MANUAL_DNC
   COMPLAINT
+}
+
+model LeadEnrichmentJob {
+  id          Int       @id @default(autoincrement())
+  leadId      Int
+  orgId       Int
+  userId      Int?
+  bullmqJobId String?   @unique
+  status      String    @default("QUEUED")
+  progress    Int       @default(0)
+  result      Json?
+  error       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+  @@index([leadId, createdAt])
+  @@index([userId])
+  @@map("lead_enrichment_jobs")
 }

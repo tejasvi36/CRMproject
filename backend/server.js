@@ -14,7 +14,14 @@ const app = require("./app");
 const { connectPostgres, prisma } = require("./config/postgres");
 const logger = require("./utils/logger");
 const jobs = require("./jobs/followupJob");
+const emailReplyInbox = require("./jobs/emailReplyInboxJob");
 require("./queues/findLeadsQueue"); // Initialize BullMQ queue worker
+
+const {
+  leadEnrichmentQueue,
+  recoverPendingEnrichmentJobs,
+  worker: leadEnrichmentWorker,
+} = require("./queues/leadEnrichmentQueue");
 
 // Initialize Firebase Admin for Push Notifications
 require("./config/firebase");
@@ -23,6 +30,9 @@ const startServer = async (port = Number(process.env.PORT || 3000)) => {
   await connectPostgres();
   await connectRedis();
   console.log("Redis status:", redisClient.isOpen);
+
+const recoveredJobs = await recoverPendingEnrichmentJobs();
+console.log(`Recovered ${recoveredJobs} pending lead enrichment jobs.`);
 
   const server = app.listen(port, () => {
     if (process.env.NODE_ENV !== "test") {
@@ -33,13 +43,22 @@ const startServer = async (port = Number(process.env.PORT || 3000)) => {
   // Kick off background work after the API is accepting requests.
   jobs.start();
   require("./services/replyDetectionService").start({ prisma });
+  emailReplyInbox.start();
 
   const shutdown = async (signal) => {
     logger.info("server.shutdown", { signal });
+    await emailReplyInbox.stop();
     server.close(async () => {
-      await prisma.$disconnect();
-      process.exit(0);
-    });
+      try {
+        await leadEnrichmentWorker.close();
+        await leadEnrichmentQueue.close();
+        await prisma.$disconnect();
+        process.exit(0);
+     }  catch (error) {
+        logger.error("server.shutdown.failed", { err: error.message });
+        process.exit(1);
+     }
+ });
     // Hard kill if shutdown stalls.
     setTimeout(() => process.exit(1), 10_000).unref();
   };
