@@ -141,6 +141,9 @@ test("campaignController.create persists morning/afternoon/evening slot metadata
   };
   prisma.auditLog.create = async () => ({});
 
+  // Use a date safely in the future so the test does not expire as time passes.
+  const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
   try {
     const res = await runController(campaignController.create, {
       orgId: 10,
@@ -148,7 +151,7 @@ test("campaignController.create persists morning/afternoon/evening slot metadata
       body: {
         name: "Evening Outreach",
         scheduleSlot: "evening",
-        scheduleDate: "2026-12-28",
+        scheduleDate: futureDate,
         timezoneOffsetMinutes: -330,
         audience: { type: "all" },
       },
@@ -159,7 +162,7 @@ test("campaignController.create persists morning/afternoon/evening slot metadata
     assert.equal(captured.conditions.status, "scheduled");
     assert.equal(captured.conditions.scheduleSlot, "evening");
     assert.equal(captured.conditions.scheduleTime, "18:00");
-    assert.equal(captured.conditions.schedule, "2026-12-28T12:30:00.000Z");
+    assert.equal(captured.conditions.schedule, `${futureDate}T12:30:00.000Z`);
     assert.equal(captured.conditions.timezoneOffsetMinutes, -330);
     assert.equal(captured.conditions.steps[0].time, "18:00");
   } finally {
