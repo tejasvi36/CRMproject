@@ -12,6 +12,8 @@ export const leadService = {
     )
   ),
   enrich: (id) => unwrap(api.post(`/leads/${id}/enrich`)),
+  enrichmentJobStatus: (leadId, jobId) =>
+     unwrap(api.get(`/leads/${leadId}/enrichment-jobs/${jobId}`)),
   create: (data) => unwrap(api.post("/leads", data)),
   update: (id, data) => unwrap(api.patch(`/leads/${id}`, data)),
   remove: (id) => unwrap(api.delete(`/leads/${id}`)),
@@ -69,6 +71,7 @@ export const teamService = {
   updateMember: (id, data) => unwrap(api.patch(`/team/members/${id}`, data)),
   removeMember: (id) => unwrap(api.delete(`/team/members/${id}`)),
   invites: () => unwrap(api.get("/team/invites")),
+  createEmployee: (data) => unwrap(api.post("/team/members", data)),
   sendInvite: (data) => unwrap(api.post("/team/invites", data)),
   revokeInvite: (id) => unwrap(api.delete(`/team/invites/${id}`)),
   acceptInvite: (token) => unwrap(api.post("/team/invites/accept", { token })),
@@ -487,6 +490,7 @@ export const campaignService = {
   metrics: () => unwrap(api.get("/campaigns/metrics")),
   generateEmail: (data) => unwrap(api.post("/ai/generate-campaign-email", data)),
   optimization: () => unwrap(api.get("/campaigns/optimization")),
+  engagementProbability: (params) => unwrap(api.get("/campaigns/engagement-probability", { params })),
   getLeads: (id) => unwrap(api.get(`/campaigns/${id}/leads`)),
 };
 
